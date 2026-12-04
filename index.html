@@ -72,14 +72,23 @@ textarea{resize:vertical;min-height:70px}
 </div>
 </div>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-var nicks=["Shadow_SO2","XeroGG","NoScope_RU","FragMaster","Phantom22","ViperX","KoshkaPRO","DarkSide777"];
+var sb=supabase.createClient("https://nceezsfdymfetzukiisb.supabase.co","sb_publishable_E0klFAIk_gBMIiK-w1ROnQ_325Tj9IU");
+var currentId="",currentNick="";
 function $(i){return document.getElementById(i)}
 function hide(el,v){el.classList.toggle("hide",v)}
-$("go").onclick=function(){
+$("go").onclick=async function(){
   var id=$("sid").value.trim();
   if(!id){$("sid").focus();return}
-  var nick=nicks[Math.abs(id.split("").reduce(function(a,c){return a+c.charCodeAt(0)},0))%nicks.length];
+  $("go").disabled=true;$("go").textContent="Ищу...";
+  var nick="не определён";
+  try{
+    var r=await sb.from("nickname_cache").select("nickname").eq("so2_id",id).maybeSingle();
+    if(r.data&&r.data.nickname)nick=r.data.nickname;
+  }catch(e){}
+  $("go").disabled=false;$("go").textContent="Найти аккаунт";
+  currentId=id;currentNick=nick;
   $("idshow").textContent=id;
   $("nickshow").textContent=nick;
   hide($("start"),true);
@@ -99,18 +108,29 @@ function openChat(title,badge){
   $("msg").value="";
   $("msg").focus();
 }
-$("free").onclick=function(){openChat("Бесплатная прокачка","FREE")};
-$("paid").onclick=function(){openChat("Платная прокачка","PAID")};
-$("gold").onclick=function(){openChat("Получение голды","GOLD")};
-$("send").onclick=function(){
+var reqType="free";
+$("free").onclick=function(){reqType="free";openChat("Бесплатная прокачка","FREE")};
+$("paid").onclick=function(){reqType="paid";openChat("Платная прокачка","PAID")};
+$("gold").onclick=function(){reqType="gold";openChat("Получение голды","GOLD")};
+$("send").onclick=async function(){
   var t=$("msg").value.trim();
   if(!t)return;
+  $("send").disabled=true;
   var d=document.createElement("div");
   d.className="msg me";
   d.textContent=t;
   $("chat").appendChild(d);
   $("msg").value="";
   $("chat").scrollTop=$("chat").scrollHeight;
+  try{
+    await sb.from("requests").insert({so2_id:currentId,nickname:currentNick,request_type:reqType,message:t});
+  }catch(e){
+    var err=document.createElement("div");
+    err.className="msg sys";
+    err.textContent="Не удалось отправить заявку, попробуй ещё раз.";
+    $("chat").appendChild(err);
+  }
+  $("send").disabled=false;
 };
 </script>
 </body>
