@@ -11,6 +11,7 @@
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 0,#3a1b6e55,transparent 50%),radial-gradient(circle at 90% 100%,#ff2e6340,transparent 45%),var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center;padding:20px 14px}
 .wrap{width:100%;max-width:440px}
+.wrap.wide{max-width:640px}
 h1{font-size:24px;margin:6px 0 2px;background:linear-gradient(90deg,var(--a),var(--b),var(--c));-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{color:var(--muted);margin:0 0 16px;font-size:14px}
 .card{background:var(--card);border-radius:20px;padding:18px;margin-bottom:14px;box-shadow:0 8px 30px #0003;border:1px solid #ffffff14}
@@ -20,6 +21,7 @@ textarea{resize:vertical;min-height:70px}
 .btn:hover{filter:brightness(1.1)}.btn:active{transform:scale(.97)}
 .btn.alt{background:linear-gradient(90deg,var(--c),#3d7bff);box-shadow:0 6px 20px #7b4dff55}
 .btn.ghost{background:transparent;color:var(--muted);box-shadow:none;border:1px solid #ffffff22;font-weight:500}
+.btn.small{width:auto;padding:8px 14px;font-size:13px;margin:0}
 .row{display:flex;justify-content:space-between;align-items:center}
 .nick{font-size:22px;font-weight:800}
 .id{color:var(--muted);font-size:13px}
@@ -33,15 +35,18 @@ textarea{resize:vertical;min-height:70px}
 .msg.me{background:linear-gradient(90deg,var(--a),var(--b));color:#fff;margin-left:auto}
 .msg.sys{background:#ffffff14;color:var(--muted);max-width:100%;font-size:13px}
 .note{font-size:12px;color:var(--muted);text-align:center;margin-top:10px;line-height:1.5}
-.warn{font-size:12px;background:#ff6a3d1a;border:1px solid #ff6a3d55;color:#ffb199;padding:10px 12px;border-radius:12px;margin-bottom:14px;line-height:1.5}
 .badge{display:inline-block;font-size:11px;padding:3px 9px;border-radius:99px;background:#ffffff14;color:var(--muted);margin-left:8px}
+.reqrow{border-bottom:1px solid #ffffff14;padding:12px 0}
+.reqrow:last-child{border-bottom:0}
+select{background:var(--card);color:var(--text);border:1px solid #ffffff22;border-radius:10px;padding:6px 10px;font-size:13px}
 </style>
 </head>
 <body>
-<div class="wrap">
+
+<div id="view-main" class="wrap">
 <h1>BOOST · Standoff 2</h1>
-<p class="sub">Демо-заявка на прокачку (только для друзей)</p>
-<div class="warn">⚠️ Демо-версия. Мы никогда не спрашиваем пароль, почту для входа или отключение двухэтапной верификации. Доступ к аккаунту не передаётся через сайт — все детали обсуждаются отдельно.</div>
+<p class="sub">Заявка на прокачку (только для друзей)</p>
+<p class="note" style="margin:0 0 16px">Сайт не требует ваших данных.</p>
 
 <div id="start" class="card">
 <input id="sid" placeholder="ID аккаунта в Standoff 2" inputmode="numeric">
@@ -72,12 +77,41 @@ textarea{resize:vertical;min-height:70px}
 </div>
 </div>
 </div>
+
+<div id="view-admin" class="wrap wide hide">
+<h1>Админ-панель</h1>
+<div id="admin-login" class="card">
+<input id="admEmail" placeholder="Email" type="email">
+<input id="admPass" placeholder="Пароль" type="password">
+<button class="btn" id="admIn">Войти</button>
+<div class="note" id="admErr"></div>
+</div>
+<div id="admin-panel" class="hide">
+<div class="card row">
+<span class="sub" style="margin:0">Заявки</span>
+<button class="btn small ghost" id="admOut">Выйти</button>
+</div>
+<div class="card" id="admList"><p class="sub">Загрузка...</p></div>
+</div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 var sb=supabase.createClient("https://nceezsfdymfetzukiisb.supabase.co","sb_publishable_E0klFAIk_gBMIiK-w1ROnQ_325Tj9IU");
-var currentId="",currentNick="";
 function $(i){return document.getElementById(i)}
 function hide(el,v){el.classList.toggle("hide",v)}
+
+function route(){
+  var isAdmin=location.hash==="#admin";
+  hide($("view-main"),isAdmin);
+  hide($("view-admin"),!isAdmin);
+  if(isAdmin)checkAdminSession();
+}
+window.addEventListener("hashchange",route);
+route();
+
+/* ---- main booking flow ---- */
+var currentId="",currentNick="";
 $("go").onclick=async function(){
   var id=$("sid").value.trim();
   if(!id){$("sid").focus();return}
@@ -132,6 +166,65 @@ $("send").onclick=async function(){
   }
   $("send").disabled=false;
 };
+
+/* ---- admin panel ---- */
+async function checkAdminSession(){
+  try{
+    var s=await sb.auth.getSession();
+    if(s.data&&s.data.session){
+      hide($("admin-login"),true);
+      hide($("admin-panel"),false);
+      loadRequests();
+    }else{
+      hide($("admin-login"),false);
+      hide($("admin-panel"),true);
+    }
+  }catch(e){}
+}
+$("admIn").onclick=async function(){
+  $("admErr").textContent="";
+  var email=$("admEmail").value.trim(),pass=$("admPass").value;
+  if(!email||!pass)return;
+  $("admIn").disabled=true;$("admIn").textContent="Вхожу...";
+  var r=await sb.auth.signInWithPassword({email:email,password:pass});
+  $("admIn").disabled=false;$("admIn").textContent="Войти";
+  if(r.error){$("admErr").textContent="Неверный email или пароль.";return}
+  hide($("admin-login"),true);
+  hide($("admin-panel"),false);
+  loadRequests();
+};
+$("admOut").onclick=async function(){
+  await sb.auth.signOut();
+  hide($("admin-login"),false);
+  hide($("admin-panel"),true);
+};
+var statusLabel={new:"Новая",in_progress:"В работе",done:"Готово",cancelled:"Отменена"};
+async function loadRequests(){
+  $("admList").innerHTML='<p class="sub">Загрузка...</p>';
+  var r=await sb.from("requests").select("*").order("created_at",{ascending:false});
+  if(r.error){$("admList").innerHTML='<p class="sub">Ошибка загрузки: '+r.error.message+'</p>';return}
+  if(!r.data.length){$("admList").innerHTML='<p class="sub">Заявок пока нет.</p>';return}
+  $("admList").innerHTML="";
+  r.data.forEach(function(row){
+    var d=document.createElement("div");
+    d.className="reqrow";
+    var when=new Date(row.created_at).toLocaleString("ru-RU");
+    d.innerHTML='<div class="row"><b>'+row.nickname+'</b><span class="badge">'+row.request_type.toUpperCase()+'</span></div>'+
+      '<div class="id">ID: '+row.so2_id+' · '+when+'</div>'+
+      '<p style="margin:8px 0;font-size:14px">'+row.message.replace(/</g,"&lt;")+'</p>';
+    var sel=document.createElement("select");
+    ["new","in_progress","done","cancelled"].forEach(function(s){
+      var o=document.createElement("option");o.value=s;o.textContent=statusLabel[s];
+      if(s===row.status)o.selected=true;
+      sel.appendChild(o);
+    });
+    sel.onchange=async function(){
+      await sb.from("requests").update({status:sel.value}).eq("id",row.id);
+    };
+    d.appendChild(sel);
+    $("admList").appendChild(d);
+  });
+}
 </script>
 </body>
 </html>
